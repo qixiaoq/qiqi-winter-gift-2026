@@ -220,7 +220,7 @@ ctx.globalAlpha=1;dustCtx.putImageData(dustImage,0,0);
 ctx.globalCompositeOperation='destination-over';ctx.drawImage(dust,0,0,w,h);
 ctx.globalCompositeOperation='source-over';
 }requestAnimationFrame(frame);
-let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,lastVideo=-1,lastInference=0,candidate='',streak=0,lastGesture='';const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){handPoints=[];handTime=0;session++;cameraActive=false;clearTimeout(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;lastVideo=-1;lastInference=0;candidate='';streak=0;lastGesture=''}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
+let pendingLoad;let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,lastVideo=-1,lastInference=0,candidate='',streak=0,lastGesture='';const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){pendingLoad?.abort();handPoints=[];handTime=0;session++;cameraActive=false;clearTimeout(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;lastVideo=-1;lastInference=0;candidate='';streak=0;lastGesture=''}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
   ? '也可从微信右上角菜单用 Safari 打开此页。' : '';
 $('cameraBtn').onclick = async () => {
   const status = $('cameraStatus');
@@ -256,14 +256,21 @@ $('cameraBtn').onclick = async () => {
     if (id !== session) return;
     stage = 'model';
     if (!recognizer) {
-      report('画面已打开，正在从本站加载识别程序和模型。首次使用流量可能需要一些时间。');
-      const {GestureRecognizer, FilesetResolver} = await import('./assets/gesture/vision_bundle.mjs');
-      const vision = await FilesetResolver.forVisionTasks('./assets/gesture/wasm');
-      const model = await GestureRecognizer.createFromOptions(vision,{
-        baseOptions:{modelAssetPath:'./assets/gesture/gesture_recognizer.task'},
-        runningMode:'VIDEO',numHands:1,minHandDetectionConfidence:.5,
-        minHandPresenceConfidence:.5,minTrackingConfidence:.5
-      });
+      const controller = new AbortController();
+      pendingLoad = controller;
+      let phase = '读取手势程序';
+      const progress = message => {
+        if (id !== session) return;
+        phase = message;
+        report(message);
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (id === session) stopCam(phase + ' 超时。请再次开启，已下载的小文件会复用。' + wechatHint);
+        }, 90000);
+      };
+      progress('正在读取手势程序…');
+      const {loadRecognizer} = await import('./assets/gesture/mobile-loader.mjs');
+      const model = await loadRecognizer(progress, controller.signal);
       if (id !== session) { model.close(); return; }
       recognizer = model;
     }
