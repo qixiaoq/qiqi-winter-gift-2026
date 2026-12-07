@@ -62,7 +62,7 @@ function snowLoop(time=0){
   }
   requestAnimationFrame(snowLoop);
 }snowLoop();$('snowToggle').textContent=snowOn?'暂停飘落':'开启飘落';$('snowToggle').onclick=()=>{snowOn=!snowOn;$('snowToggle').textContent=snowOn?'暂停飘落':'开启飘落';$('snowToggle').setAttribute('aria-pressed',String(!snowOn))};$('letterBtn').onclick=()=>{let shown=$('letter').classList.toggle('hidden');$('letterBtn').textContent=shown?'✉ 展开信封':'收起信件';if(!shown)$('letter').classList.add('reveal')};
-const canvas=$('magic'),ctx=canvas.getContext('2d');let w,h,scale=1,shape='galaxy',particles=[],pointer=null,lastFrame=0;const N=52000,TAU=Math.PI*2;const colors=['#ffe48b','#f9a8cf','#8cf1df','#cfa9ff','#89bdff','#ffad91','#fff5e3'];const names={galaxy:'冬日星河',snowflake:'六角雪花',star:'闪耀星星',heart:'温柔爱心'};
+const canvas=$('magic'),ctx=canvas.getContext('2d');let w,h,scale=1,shape='galaxy',particles=[],pointer=null,lastFrame=0;const N=matchMedia("(pointer: coarse), (max-width: 768px)").matches ? 4500 : 52000,TAU=Math.PI*2;const colors=['#ffe48b','#f9a8cf','#8cf1df','#cfa9ff','#89bdff','#ffad91','#fff5e3'];const names={galaxy:'冬日星河',snowflake:'六角雪花',star:'闪耀星星',heart:'温柔爱心'};
 // Sample one half by horizontal slices, then mirror each star into the other half.
 const heartRows = [];
 let heartArea = 0;
@@ -220,7 +220,7 @@ ctx.globalAlpha=1;dustCtx.putImageData(dustImage,0,0);
 ctx.globalCompositeOperation='destination-over';ctx.drawImage(dust,0,0,w,h);
 ctx.globalCompositeOperation='source-over';
 }requestAnimationFrame(frame);
-let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,lastVideo=-1,lastInference=0,candidate='',streak=0,lastGesture='';const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){handPoints=[];handTime=0;session++;cameraActive=false;cancelAnimationFrame(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;lastVideo=-1;lastInference=0;candidate='';streak=0;lastGesture=''}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
+let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,lastVideo=-1,lastInference=0,candidate='',streak=0,lastGesture='';const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){handPoints=[];handTime=0;session++;cameraActive=false;clearTimeout(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;lastVideo=-1;lastInference=0;candidate='';streak=0;lastGesture=''}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
   ? '也可从微信右上角菜单用 Safari 打开此页。' : '';
 $('cameraBtn').onclick = async () => {
   const status = $('cameraStatus');
@@ -270,7 +270,7 @@ $('cameraBtn').onclick = async () => {
     cameraActive = true;
     $('cameraBtn').classList.add('hidden');
     report('AI 已开启，请将整只手放入取景框。');
-    loopId = requestAnimationFrame(detect);
+    loopId = setTimeout(detect, 0);
   } catch (error) {
     if (id !== session) return;
     console.warn(error);
@@ -281,7 +281,46 @@ $('cameraBtn').onclick = async () => {
     stopCam(message + wechatHint);
   } finally { clearTimeout(timer); }
 };
-function detect(t){if(!cameraActive)return;try{const v=$('video');if(v.readyState>=2&&v.currentTime!==lastVideo&&t-lastInference>=65){lastVideo=v.currentTime;lastInference=t;const result=recognizer.recognizeForVideo(v,t);stirWithHand(result.landmarks?.[0],t);let g=result.gestures?.[0]?.[0];let next=g&&g.score>.62&&gestureMap[g.categoryName]?g.categoryName:'';if(next===candidate)streak++;else{candidate=next;streak=1}if(streak>=3){if(next&&next!==lastGesture){lastGesture=next;setShape(gestureMap[next][0]);$('cameraStatus').textContent='识别到：'+gestureMap[next][1]+' · '+names[gestureMap[next][0]]}else if(!next){lastGesture='';$('cameraStatus').textContent=(result.landmarks?.length ? '已看到手，请保持张手、握拳、比耶或点赞。' : '还没看到手，请将整只手移入取景框。')}}}loopId=requestAnimationFrame(detect)}catch(e){console.warn(e);stopCam('手势识别暂时中断，按钮玩法仍可用。')}}addEventListener('pagehide',()=>{if(stream)stopCam()});
+// Copy decoded pixels to a small canvas to decouple inference from the mobile video texture.
+const inferenceCanvas = document.createElement('canvas');
+const inferenceContext = inferenceCanvas.getContext('2d');
+function detect() {
+  if (!cameraActive) return;
+  try {
+    const video = $('video'), now = performance.now();
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      $('cameraStatus').textContent = '取景已开启，正在等待可识别的视频帧。' + wechatHint;
+    } else {
+      const ratio = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
+      const width = Math.max(1, Math.round(video.videoWidth * ratio));
+      const height = Math.max(1, Math.round(video.videoHeight * ratio));
+      if (inferenceCanvas.width !== width || inferenceCanvas.height !== height) {
+        inferenceCanvas.width = width;
+        inferenceCanvas.height = height;
+      }
+      inferenceContext.drawImage(video, 0, 0, width, height);
+      const result = recognizer.recognizeForVideo(inferenceCanvas, now);
+      const hand = result.landmarks?.[0];
+      stirWithHand(hand, now);
+      const gesture = result.gestures?.[0]?.[0];
+      const next = gesture?.score >= .55 && gestureMap[gesture.categoryName] ? gesture.categoryName : '';
+      if (next === candidate) streak++;
+      else { candidate = next; streak = 1; }
+      if (next && streak >= 2) {
+        const [targetShape, label] = gestureMap[next];
+        if (shape !== targetShape) setShape(targetShape);
+        $('cameraStatus').textContent = '识别到：' + label + ' · ' + names[targetShape];
+      } else {
+        $('cameraStatus').textContent = hand ? '已看到手，请保持张手、握拳、比耶或点赞。' : '还没看到手，请将整只手移入取景框。';
+      }
+    }
+    loopId = setTimeout(detect, 80);
+  } catch (error) {
+    console.warn(error);
+    stopCam('视频帧处理失败，请重新开启。' + wechatHint);
+  }
+}
+addEventListener('pagehide',()=>{if(stream)stopCam()});
 const fortunes=[['成长签','你已经在一点点进步，哪怕今天还没有看见答案。'],['勇气签','愿你带着好奇心，勇敢尝试从未做过的事。'],['学业签','每一个认真解决的小问题，都会成为未来的底气。'],['好运签','愿那些认真付出的日子，都在未来有温柔的回音。'],['探索签','世界很大，愿你永远保留提出问题的勇气。'],['自在签','不必复制别人的节奏，走好属于自己的路。'],['晴天签','愿你忙碌时有方向，休息时也有安心的快乐。'],['星光签','你不必一下子发光，慢慢积攒自己的星光就好。'],['行动签','先完成一个小目标，你会离想去的地方更近一点。'],['春日签','冬天会过去，愿你遇见新的机会与明亮的春天。']];let current=null,wishText='';$('draw').onclick=()=>{chime([85,78],.09,.65);let available=fortunes.filter(f=>f!==current);current=available[Math.floor(Math.random()*available.length)];let f=$('fortune');f.innerHTML='';let d=document.createElement('div');d.className='reveal';let s=document.createElement('div');s.className='symbol';s.textContent='✦';let h=document.createElement('h3');h.textContent=current[0];let p=document.createElement('p');p.textContent=current[1];d.append(s,h,p);f.append(d);$('saveFortune').disabled=false;$('draw').textContent='再抽一张'};$('launch').onclick=()=>{let val=$('wish').value.trim();if(!val){$('wishStatus').textContent='先写下一点小小的期待吧。';$('wish').focus();return}chime([74,78,81,86,90],.12,1.05);wishText=val;$('wishPlaceholder').classList.add('hidden');let sky=$('wishSky'),s=document.createElement('span');s.textContent='✦';s.style.setProperty('--dx',(Math.random()*150-75)+'px');s.style.setProperty('--dy',(-30-Math.random()*65)+'px');sky.append(s);if(sky.querySelectorAll('span').length>14)sky.querySelector('span').remove();$('wishStatus').textContent='你的心愿已化作星星 ✦ 可以保存它留给未来的自己。';$('saveWish').disabled=false;$('wish').value=''};
 function wrapText(c,text,max){let lines=[],line='';for(let ch of text){if(ch==='\n'||c.measureText(line+ch).width>max){lines.push(line);line=ch==='\n'?'':ch}else line+=ch}if(line)lines.push(line);return lines}function saveCard(title,body){const c=document.createElement('canvas');c.width=900;c.height=1200;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,900,1200);g.addColorStop(0,'#252c48');g.addColorStop(.6,'#494364');g.addColorStop(1,'#786a93');x.fillStyle=g;x.fillRect(0,0,900,1200);for(let i=0;i<140;i++){x.fillStyle=i%4===0?'#fbe1b0':'#e9dfff';x.globalAlpha=Math.random()*.6+.16;x.beginPath();x.arc(Math.random()*900,Math.random()*1200,Math.random()*2.8+.5,0,TAU);x.fill()}x.globalAlpha=1;x.strokeStyle='#e9d5f1';x.lineWidth=2;x.strokeRect(48,48,804,1104);x.strokeStyle='#f4d9bb66';x.strokeRect(62,62,776,1076);x.textAlign='center';x.fillStyle='#f5dfba';x.font='26px sans-serif';x.fillText('QIQI’S WINTER POST · 2026',450,150);x.font='85px serif';x.fillText('✦',450,345);x.fillStyle='#fff3e4';x.font='bold 55px serif';let titleLines=wrapText(x,title,690);titleLines.forEach((s,i)=>x.fillText(s,450,435+i*65));x.font='35px sans-serif';let lines=wrapText(x,body,670),start=570+(titleLines.length-1)*60;lines.forEach((s,i)=>x.fillText(s,450,start+i*56));x.fillStyle='#e7d4f4';x.font='28px sans-serif';x.fillText('淇淇的冬日限定礼物',450,1010);x.font='22px sans-serif';x.fillText('愿你在自己的节奏里慢慢发光',450,1055);let a=document.createElement('a');a.download='淇淇的冬日礼物.png';a.href=c.toDataURL('image/png');document.body.append(a);a.click();a.remove()}$('saveFortune').onclick=()=>current&&saveCard(current[0],current[1]);$('saveWish').onclick=()=>wishText&&saveCard('写给2027年的自己',wishText);$('endCard').onclick=()=>saveCard('冬天快乐，继续发光。','愿你既有探索未知的勇气，\n也有好好生活的能力。');
 const scenes = [...document.querySelectorAll('main section')];
