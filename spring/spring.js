@@ -1,5 +1,5 @@
 import './falling.js';
-import {stardust} from './stardust.js?v=steady2';
+import {stardust} from './stardust.js?v=orbit49152';
 import * as T from './three.module.min.js';
 const $ = id => document.getElementById(id);
 const renderer = new T.WebGLRenderer({canvas:$('world'),alpha:true,antialias:true});

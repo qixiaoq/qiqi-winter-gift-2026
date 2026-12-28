@@ -1,5 +1,5 @@
 import * as T from './three.module.min.js';
-const N = 24576, TAU = 2*Math.PI;
+const N = 49152, TAU = 2*Math.PI;
 const rand = Math.random;
 
 // Sample the two lobes and the point on a closed, curved heart surface.
@@ -63,7 +63,7 @@ export function stardust(scene) {
   positions.set(shapes.galaxy);
   for(let i=0;i<N;i++){
     palette[Math.floor(Math.random()*palette.length)].toArray(tint,i*3);
-    sizes[i]=i%67===0?11:1.7+Math.random()*3.3;
+    sizes[i]=i%119===0 ? 10 : 1.45+Math.random()*2.7;
   }
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
   geometry.setAttribute('tint',new T.BufferAttribute(tint,3));
@@ -75,7 +75,7 @@ export function stardust(scene) {
     void main(){
       vec3 hue=mix(tint,vec3(1.,.15+.36*tint.g,.32+.35*tint.b),warm);
       float depth=(modelViewMatrix*vec4(position,0.)).z;
-      color=hue*(.47+.16*sin(time+size*19.))*clamp(1.+depth*.32,.59,1.52);
+      color=hue*(.4+.14*sin(time+size*19.))*clamp(1.+depth*.32,.59,1.52);
       vec4 v=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*v;
       gl_PointSize=size*scale*clamp(1.+depth*.11,.75,1.35)*20./(-v.z);
@@ -91,7 +91,12 @@ export function stardust(scene) {
   stars.frustumCulled=false;
   stars.renderOrder=10;
   scene.add(stars);
-  let radius=1, followLimit=0, quietUntil=0,key='galaxy',last=0,activeUntil=0,tilt=.7,spin=.27;
+  let radius=1, followLimit=0, quietUntil=0,key='galaxy',last=0,activeUntil=0,settleUntil=0;
+  const spinRates={galaxy:.32,snowflake:-.41,star:.47,heart:0};
+  const localCursor=new T.Vector3(), localMotion=new T.Vector3();
+  const inverse=new T.Quaternion();
+  let spin=.27;
+  stars.rotation.x=.7;
   const cursor=new T.Vector2(),motion=new T.Vector2();
   return {
     resize(aspect){
@@ -118,13 +123,13 @@ export function stardust(scene) {
       velocities.fill(0);
       motion.set(0,0);
       quietUntil=performance.now()+650;
+      settleUntil=quietUntil+1200;
     },
     update(t){
       const dt=Math.min(8,(t-last)/16.67);
       last=t;
       const dest=shapes[key], active=t<activeUntil;
-      const a=key==='galaxy'?t*.00013:0;
-      const cos=Math.cos(a),sin=Math.sin(a);
+
       const phase=t%940;
       const beat=.115*Math.exp(-(((phase-160)/63)**2))+.065*Math.exp(-(((phase-355)/81)**2));
       const pulse=key==='heart' ? 1+beat : 1;
@@ -138,17 +143,45 @@ export function stardust(scene) {
       const follow=1-Math.exp(-dt*.055);
       stars.position.x+=((active?cursor.x*followLimit:0)-stars.position.x)*follow;
       stars.position.y+=(3.55+(active?cursor.y*.59:0)-stars.position.y)*follow;
+      // Rotate the complete cloud as a rigid body, keeping the silhouette intact.
+      const orbit=t*.00072;
+      const pitch=key==='galaxy' ? .77+.16*Math.sin(orbit) : .26*Math.sin(orbit);
+      const yaw=(key==='heart' ? .23 : .39)*Math.cos(orbit)+(active ? cursor.x*.07 : 0);
+      if(key==='heart'){
+        spin-=Math.atan2(Math.sin(spin),Math.cos(spin))*settle;
+      } else {
+        spin=(spin+spinRates[key]*dt/60)%TAU;
+      }
+      stars.rotation.x+=(pitch-stars.rotation.x)*settle;
+      stars.rotation.y+=(yaw-stars.rotation.y)*settle;
+      stars.rotation.z=spin;
+
+      // A held pose only changes the transform. Upload vertices during morphs and swipes.
+      if(loose){
+        settleUntil=t+1850;
+        inverse.copy(stars.quaternion).invert();
+        localCursor.set(cursor.x,cursor.y,0).applyQuaternion(inverse);
+        localMotion.set(motion.x,motion.y,0).applyQuaternion(inverse);
+      }
+      if(!settleUntil)return;
+      if(t>=settleUntil){
+        positions.set(dest);
+        velocities.fill(0);
+        geometry.attributes.position.needsUpdate=true;
+        settleUntil=0;
+        return;
+      }
       for(let k=0;k<positions.length;k+=3){
-        const x=dest[k]*cos-dest[k+1]*sin,y=dest[k]*sin+dest[k+1]*cos;
+        const x=dest[k], y=dest[k+1];
         if(loose && k%7===0){
-          const dx=positions[k]-cursor.x,dy=positions[k+1]-cursor.y;
+          const dx=positions[k]-localCursor.x,dy=positions[k+1]-localCursor.y;
           const force=Math.max(0,1-(dx*dx+dy*dy)*1.55);
           const wake=speed*(.1+(k%29)/125);
-          velocities[k]+=wake*(motion.x-dy*.16);
-          velocities[k+1]+=wake*(motion.y+dx*.16);
+          velocities[k]+=wake*(localMotion.x-dy*.16);
+          velocities[k+1]+=wake*(localMotion.y+dx*.16);
           velocities[k+2]+=speed*((k%43)/43-.5)*.21;
-          velocities[k]+=force*(motion.x*.21-dy*.014);
-          velocities[k+1]+=force*(motion.y*.21+dx*.014);
+          velocities[k]+=force*(localMotion.x*.21-dy*.014);
+          velocities[k+1]+=force*(localMotion.y*.21+dx*.014);
         }
         positions[k]+=(x-positions[k])*settle+velocities[k]*dt;
         positions[k+1]+=(y-positions[k+1])*settle+velocities[k+1]*dt;
@@ -157,12 +190,6 @@ export function stardust(scene) {
         velocities[k]*=decay;velocities[k+1]*=decay;
       }
       motion.multiplyScalar(.64);
-      tilt+=((key==='galaxy' ? .7 : .09*Math.sin(t*.0008))-tilt)*settle;
-      spin+=((key==='galaxy' ? .27 : 0)-spin)*settle;
-      const turn=(key==='galaxy' ? .18 : .26)*Math.sin(t*.00085)+(active ? cursor.x*.09 : 0);
-      stars.rotation.y+=(turn-stars.rotation.y)*settle;
-      stars.rotation.x=tilt;
-      stars.rotation.z=spin;
       geometry.attributes.position.needsUpdate=true;
     }
   };
