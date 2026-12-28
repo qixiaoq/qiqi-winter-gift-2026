@@ -1,0 +1,31 @@
+*{box-sizing:border-box}
+body{margin:0;background:#242749;color:#fff8ef;font:15px "PingFang SC",sans-serif;overflow:hidden}
+canvas,header,main,footer{position:fixed;left:0;width:100%}
+canvas{height:100%;top:0}
+#world{touch-action:none}
+header{top:max(18px,env(safe-area-inset-top));padding:0 4vw;display:flex;align-items:center;justify-content:space-between;font-size:13px;letter-spacing:2px}
+main{top:10%;text-align:center;pointer-events:none;text-shadow:0 2px 16px #242749}
+h1{font:normal clamp(29px,5vh,56px) "Songti SC",serif;letter-spacing:.23em;margin:0 0 10px .23em}
+p{margin:auto;width:94%;line-height:1.65;letter-spacing:.06em;font-size:clamp(14px,2vh,19px)}
+footer{bottom:max(8px,env(safe-area-inset-bottom));text-align:center}
+button{border:1px solid #fffc;color:inherit;background:#211f434f;border-radius:30px;padding:9px 17px;cursor:pointer;font:inherit}
+button:hover,button.done{background:#ffebc9;color:#433452}
+#commands,#actions{display:flex;gap:8px;justify-content:center;margin-bottom:9px}
+small{opacity:.84}
+#cameraBtn{background:#fff0d7;color:#443550;padding:10px 30px;letter-spacing:2px}
+#cameraStatus{font-size:12px;line-height:1.5;min-height:34px;padding:0 10px;color:#f6e7ff}
+.hidden,[hidden]{display:none!important}
+#preview{position:absolute;bottom:100%;right:10px;border-radius:14px;overflow:hidden;width:clamp(72px,12vw,130px);border:1px solid #fff7}
+video{display:block;width:100%;transform:scaleX(-1)}
+@media(max-width:550px){#commands button{padding:9px 8px;font-size:13px}#commands{gap:4px}header{font-size:11px}header button{padding:8px}main{top:11%}}
+@media(max-height:620px){main{top:5%}header span{visibility:hidden}h1{font-size:22px;margin-bottom:2px}#commands{position:fixed;left:6px;bottom:8px;flex-direction:column}#commands button{padding:6px;font-size:12px}footer{padding-left:90px}#cameraStatus{min-height:18px}}
+.canopy{position:fixed;left:-2vw;top:-2vh;width:min(39vw,540px);pointer-events:none;opacity:.85}
+#snow{pointer-events:none}
+header{gap:8px;justify-content:flex-end}
+header span{margin-right:auto;text-shadow:0 1px 6px #141229,0 2px 10px #141229}
+header button,#commands button{background:#10193299;border-color:#e1d7ff55}
+#commands button.done{color:#ffe4b9;border-color:#ffde9c}
+#commands button[aria-pressed=true]{background:#ffeacf;color:#372b49}
+main{top:auto;bottom:26%}
+#words{font-family:"Songti SC",serif;text-shadow:0 0 9px #000,0 1px 5px #000}
+@media(max-width:550px){.canopy{width:60vw}header{gap:4px}header span{letter-spacing:0}main{bottom:24%}}

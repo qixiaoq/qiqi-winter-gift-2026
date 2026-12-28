@@ -1,0 +1,154 @@
+import * as T from './three.module.min.js';
+const N = 24576, TAU = 2*Math.PI;
+const rand = Math.random;
+
+// Sample the two lobes and the point on a closed, curved heart surface.
+function heart(i){
+  const y=1-2*(i+.5)/N, angle=i*2.39996323;
+  const x=Math.sqrt(1-y*y)*Math.cos(angle), z=Math.sqrt(1-y*y)*Math.sin(angle);
+  let low=0, high=2;
+  for(let j=0;j<14;j++){
+    const r=(low+high)*.5;
+    const f=(r*r-1)**3-(x*x+.05*z*z)*y**3*r**5;
+    if(f<0)low=r;else high=r;
+  }
+  const radius=low*(.97+.03*rand())*.86;
+  return [x*radius,y*radius-.105-.15*Math.max(0,y)**5*Math.exp(-32*x*x),z*radius*.67];
+}
+function crystal(i){
+  const a=i%6*TAU/6;
+  const segment=Math.floor(i/6)%10;
+  const side=segment%2 ? -1 : 1;
+  const branch=segment>=4;
+  const length=rand();
+  const u=branch ? .29+Math.floor((segment-4)/2)*.215+.16*length : length;
+  const v=branch ? side*.218*length : 0;
+  const radius=(branch ? .032 : .065)*(1-.7*length);
+  const phi=rand()*TAU;
+  const offset=v+radius*Math.cos(phi);
+  return [u*Math.cos(a)-offset*Math.sin(a),u*Math.sin(a)+offset*Math.cos(a),radius*Math.sin(phi)+.19*Math.cos(3*a)*u*u];
+}
+function star(i){
+  const edge=i%10;
+  const a=Math.PI/2+edge*TAU/10,b=a+TAU/10;
+  const outer=edge%2 ? .45 : 1, inner=edge%2 ? 1 : .45;
+  const t=rand(),r=rand()<.23 ? 1 : Math.sqrt(rand());
+  const ridge=edge%2 ? t : 1-t;
+  return [r*((1-t)*outer*Math.cos(a)+t*inner*Math.cos(b)),
+          r*((1-t)*outer*Math.sin(a)+t*inner*Math.sin(b)),
+          (rand()<.5 ? -1 : 1)*(.47*(1-r)+.09*r*ridge)];
+}
+function galaxy(i){
+  const r=rand()**.73,a=(i%4)*TAU/4+r*5.7+(rand()-.5)*(.33+r*.6);
+  return [Math.cos(a)*r*1.18,Math.sin(a)*r,(rand()-.5)*(.19+.72*(1-r)**3)+.1*r*Math.sin(2*a)];
+}
+const generators={heart,star,snowflake:crystal,galaxy};
+export function stardust(scene) {
+  const geometry=new T.BufferGeometry();
+  const positions=new Float32Array(N*3), velocities=new Float32Array(N*3);
+  const tint=new Float32Array(N*3), sizes=new Float32Array(N);
+  const palette=['#fff0b9','#ffc2dd','#90deff','#ccb3ff','#fff9eb','#81bfff'].map(c=>new T.Color(c));
+  const shapes={};
+  for(const key of ['galaxy','heart','snowflake','star']){
+    const dest=new Float32Array(N*3);
+    for(let i=0;i<N;i++){
+      const [x,y,z]=generators[key](i);
+      const scatter=(Math.random()-.5)*(i%8===0?.22:.04);
+      dest[i*3]=x+scatter;
+      dest[i*3+1]=y+scatter;
+      dest[i*3+2]=z+scatter;
+    }
+    shapes[key]=dest;
+  }
+  positions.set(shapes.galaxy);
+  for(let i=0;i<N;i++){
+    palette[Math.floor(Math.random()*palette.length)].toArray(tint,i*3);
+    sizes[i]=i%67===0?11:1.7+Math.random()*3.3;
+  }
+  geometry.setAttribute('position',new T.BufferAttribute(positions,3));
+  geometry.setAttribute('tint',new T.BufferAttribute(tint,3));
+  geometry.setAttribute('size',new T.BufferAttribute(sizes,1));
+  const material=new T.ShaderMaterial({
+    uniforms:{scale:{value:1},time:{value:0},warm:{value:0}},
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,depthTest:false,
+    vertexShader:`attribute vec3 tint;attribute float size;uniform float scale,time,warm;varying vec3 color;
+    void main(){
+      vec3 hue=mix(tint,vec3(1.,.15+.36*tint.g,.32+.35*tint.b),warm);
+      float depth=(modelViewMatrix*vec4(position,0.)).z;
+      color=hue*(.47+.16*sin(time+size*19.))*clamp(1.+depth*.32,.59,1.52);
+      vec4 v=modelViewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*v;
+      gl_PointSize=size*scale*clamp(1.+depth*.11,.75,1.35)*20./(-v.z);
+    }`,
+    fragmentShader:`varying vec3 color;
+    void main(){
+      vec2 uv=gl_PointCoord-.5;
+      float r=dot(uv,uv);
+      gl_FragColor=vec4(color, .83*exp(-r*60.)+.18*exp(-r*13.));
+    }`
+  });
+  const stars=new T.Points(geometry,material);
+  stars.frustumCulled=false;
+  stars.renderOrder=10;
+  scene.add(stars);
+  let cameraWidth=1,key='galaxy',last=0,activeUntil=0,tilt=.7,spin=.27;
+  const cursor=new T.Vector2(),motion=new T.Vector2();
+  return {
+    resize(aspect){
+      cameraWidth=aspect*12;
+      const radius=Math.min(3.52,aspect*4.4);
+      stars.scale.setScalar(radius);
+      material.uniforms.scale.value=Math.min(2,devicePixelRatio)*Math.min(1.6,Math.max(.96,Math.min(innerHeight,innerWidth)/570));
+    },
+    move(x,y){
+      const px=(x-.5)*2.6,py=(.5-y)*2.6;
+      if(performance.now()<activeUntil) motion.set(px-cursor.x,py-cursor.y).clampLength(0,.28);
+      cursor.set(px,py);
+      activeUntil=performance.now()+450;
+    },
+    morph(next){key=next||'galaxy'},
+    update(t){
+      const dt=Math.min(3,(t-last)/16.67);
+      last=t;
+      const dest=shapes[key], active=t<activeUntil;
+      const a=key==='galaxy'?t*.00013:0;
+      const cos=Math.cos(a),sin=Math.sin(a);
+      const phase=t%940;
+      const beat=.115*Math.exp(-(((phase-160)/63)**2))+.065*Math.exp(-(((phase-355)/81)**2));
+      const pulse=key==='heart' ? 1+beat : 1;
+      const settle=1-Math.exp(-dt*.057);
+      const decay=Math.pow(.88,dt);
+      material.uniforms.time.value=t*.002;
+      material.uniforms.warm.value+=((key==='heart'?1:0)-material.uniforms.warm.value)*settle;
+      const speed=motion.length();
+      stars.position.x+=((active?cursor.x*Math.min(2.3,cameraWidth*.28):0)-stars.position.x)*settle;
+      stars.position.y+=(3.55+(active?cursor.y*1.55:0)-stars.position.y)*settle;
+      for(let k=0;k<positions.length;k+=3){
+        const x=dest[k]*cos-dest[k+1]*sin,y=dest[k]*sin+dest[k+1]*cos;
+        if(active){
+          const dx=positions[k]-cursor.x,dy=positions[k+1]-cursor.y;
+          const force=Math.max(0,1-(dx*dx+dy*dy)*1.55);
+          const wake=speed*(.12+(k%29)/65);
+          velocities[k]+=wake*(motion.x-dy*.16);
+          velocities[k+1]+=wake*(motion.y+dx*.16);
+          velocities[k+2]+=speed*((k%43)/43-.5)*.21;
+          velocities[k]+=force*(motion.x*.21-dy*.014);
+          velocities[k+1]+=force*(motion.y*.21+dx*.014);
+        }
+        positions[k]+=(x*pulse-positions[k])*settle+velocities[k]*dt;
+        positions[k+1]+=(y*pulse-positions[k+1])*settle+velocities[k+1]*dt;
+        positions[k+2]+=(dest[k+2]*pulse-positions[k+2])*settle+velocities[k+2]*dt;
+        velocities[k+2]*=decay;
+        velocities[k]*=decay;velocities[k+1]*=decay;
+      }
+      motion.multiplyScalar(.64);
+      tilt+=((key==='galaxy' ? .7 : .09*Math.sin(t*.0008))-tilt)*settle;
+      spin+=((key==='galaxy' ? .27 : 0)-spin)*settle;
+      const turn=(key==='galaxy' ? .18 : .53)*Math.sin(t*.00085)+(active ? cursor.x*.33 : 0);
+      stars.rotation.y+=(turn-stars.rotation.y)*settle;
+      stars.rotation.x=tilt;
+      stars.rotation.z=spin;
+      geometry.attributes.position.needsUpdate=true;
+    }
+  };
+}
