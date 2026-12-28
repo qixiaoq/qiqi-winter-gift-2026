@@ -27,5 +27,17 @@ header button,#commands button{background:#10193299;border-color:#e1d7ff55}
 #commands button.done{color:#ffe4b9;border-color:#ffde9c}
 #commands button[aria-pressed=true]{background:#ffeacf;color:#372b49}
 main{top:auto;bottom:26%}
-#words{font-family:"Songti SC",serif;text-shadow:0 0 9px #000,0 1px 5px #000}
+@font-face{
+  font-family:"Ma Shan Zheng";
+  src:url("./verse.ttf") format("truetype");
+  font-display:swap;
+}
+#words{
+  font:400 min(5.6vw,clamp(22px,3.7vh,34px))/1.45 "Ma Shan Zheng","Kaiti SC","Songti SC",serif;
+  letter-spacing:.07em;
+  color:#fff6e9;
+  text-shadow:0 2px 5px #11122b,0 0 14px #111633;
+}
+#words.closing{font-size:min(7vw,38px);letter-spacing:.14em;color:#ffe7b9}
+@media(max-height:620px){#words,#words.closing{font-size:min(5vw,21px)}}
 @media(max-width:550px){.canopy{width:60vw}header{gap:4px}header span{letter-spacing:0}main{bottom:24%}}

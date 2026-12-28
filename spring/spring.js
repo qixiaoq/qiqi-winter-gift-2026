@@ -31,12 +31,23 @@ const flowers=data.buds.map(([x,y,z],i)=>{
 const stars=stardust(scene);
 const received=new Set();
 let yaw=0, growth=0, lastGrowth=-1, finalTimer;
-const wishes={
- snowflake:['握住微光','有些努力藏在冬天里，暂时看不见也没关系。'],
- galaxy:['新芽初醒','愿你遇到陌生的事，仍愿意问一句「为什么」。'],
- star:['花开有时','愿你大胆试一试，哪怕第一遍做得有点笨拙。'],
- heart:['春风有信','也给自己点个赞吧。你已经走了很远。']
+const wishes = {
+  snowflake: '冬天也有它悄悄生长的部分。',
+  galaxy: '宇宙很大，允许你慢慢寻找。',
+  star: '愿你的好奇心，永远有处安放。',
+  heart: '记得把喜欢，也分一点给自己。'
 };
+function showVerse(text, closing = false) {
+  const words = $('words');
+  words.getAnimations().forEach(animation => animation.cancel());
+  words.textContent = text;
+  words.classList.toggle('closing', closing);
+  if (!text || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  words.animate([
+    {opacity: 0, transform: 'translateY(8px)'},
+    {opacity: 1, transform: 'translateY(0)'}
+  ], {duration: closing ? 1450 : 950, easing: 'cubic-bezier(.2,.6,.3,1)'});
+}
 let shape='';
 function setShape(key){
   shape=key;lastGrowth=-1;
@@ -46,13 +57,11 @@ function setShape(key){
   document.querySelectorAll('[data-key]').forEach(b=>b.classList.toggle('done',received.has(b.dataset.key)));
   stars.morph(key);
   document.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
-  $('words').textContent=wishes[key]?.[1]||'';
+  showVerse(wishes[key] || '');
   $('reset').hidden=!received.size;
-  if(received.size===4)finalTimer=setTimeout(()=>{
-
-    $('words').textContent='愿你在自己的节奏里，慢慢发光。—— 淇淇';
-  },3900);
-
+  if (received.size === 4) {
+    finalTimer = setTimeout(() => showVerse('山水一程，祝你尽兴。', true), 3900);
+  }
 }
 document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>setShape(b.dataset.key));
 $('reset').onclick=()=>setShape('');
