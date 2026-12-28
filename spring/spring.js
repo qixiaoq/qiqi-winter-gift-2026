@@ -1,5 +1,5 @@
 import './falling.js';
-import {stardust} from './stardust.js';
+import {stardust} from './stardust.js?v=steady2';
 import * as T from './three.module.min.js';
 const $ = id => document.getElementById(id);
 const renderer = new T.WebGLRenderer({canvas:$('world'),alpha:true,antialias:true});
@@ -56,43 +56,34 @@ function setShape(key){
 }
 document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>setShape(b.dataset.key));
 $('reset').onclick=()=>setShape('');
-let audio;
-function lakeBreeze(){
-  const context=new (window.AudioContext||window.webkitAudioContext)();
-  const water=context.createBuffer(1,context.sampleRate*7,context.sampleRate);
-  const samples=water.getChannelData(0);
-  for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
-  const source=context.createBufferSource();
-  source.buffer=water;
-  source.loop=true;
-  const filter=context.createBiquadFilter();
-  filter.frequency.value=540;
-  const gain=context.createGain();
-  gain.gain.value=.12;
-  const swell=context.createOscillator();
-  swell.frequency.value=.14;
-  const depth=context.createGain();
-  depth.gain.value=.056;
-  swell.connect(depth).connect(gain.gain);
-  source.connect(filter).connect(gain).connect(context.destination);
-  swell.start();
-  source.start();
-  return context;
+const music = $('music');
+const audio = $('recording');
+let musicEnabled = true;
+function syncMusic(){
+  music.textContent = audio.paused ? '♫　音乐关' : '♫　音乐开';
+  music.setAttribute('aria-pressed', String(!audio.paused));
 }
-$('music').onclick=async()=>{
-  if(!audio)audio=lakeBreeze();
-  if($('music').getAttribute('aria-pressed')==='true')await audio.suspend();
-  else await audio.resume();
-  const playing=audio.state==='running';
-  $('music').textContent=playing?'♫　声音开':'♫　声音关';
-  $('music').setAttribute('aria-pressed',String(playing));
+function playMusic(){
+  if (!musicEnabled || !audio.paused) return;
+  audio.play().catch(() => {
+    if (musicEnabled && audio.paused) music.textContent = '♫　重试音乐';
+  });
+}
+audio.addEventListener('playing',syncMusic);
+audio.addEventListener('pause',syncMusic);
+music.onclick = () => {
+  musicEnabled = audio.paused;
+  if (musicEnabled) playMusic();
+  else audio.pause();
 };
+$('commands').addEventListener('click', playMusic);
+$('world').addEventListener('click', playMusic);
 function steer(x,y){
   yaw=(x-.5)*.23;
   stars.move(x,y);
 }
 $('world').onpointermove=e=>steer(e.clientX/innerWidth,e.clientY/innerHeight);
-function stirWithHand(hand){if(hand)steer(1-hand[9].x,hand[9].y)}
+
 function resize(){
   const w=innerWidth,h=innerHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
@@ -217,9 +208,10 @@ function animate(t){
 }
 addEventListener('resize',resize);resize();
 
-let pendingLoad;let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,lastVideo=-1,lastInference=0,candidate='',streak=0,lastGesture='';const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){pendingLoad?.abort();session++;cameraActive=false;clearTimeout(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;lastVideo=-1;lastInference=0;candidate='';streak=0;lastGesture=''}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
+let pendingLoad;let stream=null,recognizer=null,cameraActive=false,session=0,loopId=0,candidateSince=0,candidate='',streak=0;const gestureMap={Open_Palm:['galaxy','张开手掌'],Closed_Fist:['snowflake','握拳'],Victory:['star','比耶'],Thumb_Up:['heart','点赞']};function stopCam(message='摄像头已关闭，仍可使用触屏或鼠标。'){pendingLoad?.abort();session++;cameraActive=false;clearTimeout(loopId);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('preview').classList.add('hidden');$('stopCamera').classList.add('hidden');$('cameraBtn').classList.remove('hidden');$('cameraBtn').disabled=false;$('cameraBtn').textContent='开启 AI 手势魔法';$('cameraStatus').textContent=message;candidateSince=0;candidate='';streak=0}$('stopCamera').onclick=()=>stopCam();const wechatHint = /MicroMessenger/i.test(navigator.userAgent)
   ? '也可从微信右上角菜单用 Safari 打开此页。' : '';
 $('cameraBtn').onclick = async () => {
+  playMusic();
   const status = $('cameraStatus');
   if (!navigator.mediaDevices?.getUserMedia) {
     status.textContent = '这个浏览器没有提供摄像头入口。' + (wechatHint || '请用系统浏览器打开 HTTPS 链接。');
@@ -305,16 +297,21 @@ function detect() {
       inferenceContext.drawImage(video, 0, 0, width, height);
       const result = recognizer.recognizeForVideo(inferenceCanvas, now);
       const hand = result.landmarks?.[0];
-      stirWithHand(hand, now);
+      
       const gesture = result.gestures?.[0]?.[0];
-      const next = gesture?.score >= .55 && gestureMap[gesture.categoryName] ? gesture.categoryName : '';
-      if (next === candidate) streak++;
-      else { candidate = next; streak = 1; }
-      if (next && streak >= 2) {
+      const next = gesture?.score >= .60 && gestureMap[gesture.categoryName] ? gesture.categoryName : '';
+      if (hand) stars.move(1-hand[9].x, hand[9].y, Boolean(next));
+      if (next !== candidate) {
+        candidate = next;
+        candidateSince = now;
+        streak = 0;
+      }
+      streak++;
+      if (next && streak >= 3 && now-candidateSince >= 180) {
         const [targetShape, label] = gestureMap[next];
         if (shape !== targetShape) setShape(targetShape);
         $('cameraStatus').textContent = '识别到：' + label + ' · ' + {snowflake:'雪花',galaxy:'星河',star:'星星',heart:'爱心'}[targetShape];
-      } else {
+      } else if (!next) {
         $('cameraStatus').textContent = hand ? '已看到手，请保持张手、握拳、比耶或点赞。' : '还没看到手，请将整只手移入取景框。';
       }
     }

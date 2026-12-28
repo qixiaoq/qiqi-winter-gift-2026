@@ -91,24 +91,36 @@ export function stardust(scene) {
   stars.frustumCulled=false;
   stars.renderOrder=10;
   scene.add(stars);
-  let cameraWidth=1,key='galaxy',last=0,activeUntil=0,tilt=.7,spin=.27;
+  let radius=1, followLimit=0, quietUntil=0,key='galaxy',last=0,activeUntil=0,tilt=.7,spin=.27;
   const cursor=new T.Vector2(),motion=new T.Vector2();
   return {
     resize(aspect){
-      cameraWidth=aspect*12;
-      const radius=Math.min(3.52,aspect*4.4);
+      followLimit=Math.min(1.7,aspect*.76);
+      radius=Math.min(3.28,aspect*4.05);
       stars.scale.setScalar(radius);
       material.uniforms.scale.value=Math.min(2,devicePixelRatio)*Math.min(1.6,Math.max(.96,Math.min(innerHeight,innerWidth)/570));
     },
-    move(x,y){
-      const px=(x-.5)*2.6,py=(.5-y)*2.6;
-      if(performance.now()<activeUntil) motion.set(px-cursor.x,py-cursor.y).clampLength(0,.28);
+    move(x,y,posing=false){
+      const now=performance.now();
+      const px=(x-.5)*2.6, py=(.5-y)*2.6;
+      if (posing) {
+        quietUntil=now+300;
+        motion.set(0,0);
+      } else if (now<activeUntil && now>quietUntil) {
+        motion.set(px-cursor.x,py-cursor.y).clampLength(0,.24);
+        if(motion.length()<.045) motion.set(0,0);
+      }
       cursor.set(px,py);
-      activeUntil=performance.now()+450;
+      activeUntil=now+550;
     },
-    morph(next){key=next||'galaxy'},
+    morph(next){
+      key=next||'galaxy';
+      velocities.fill(0);
+      motion.set(0,0);
+      quietUntil=performance.now()+650;
+    },
     update(t){
-      const dt=Math.min(3,(t-last)/16.67);
+      const dt=Math.min(8,(t-last)/16.67);
       last=t;
       const dest=shapes[key], active=t<activeUntil;
       const a=key==='galaxy'?t*.00013:0;
@@ -116,35 +128,38 @@ export function stardust(scene) {
       const phase=t%940;
       const beat=.115*Math.exp(-(((phase-160)/63)**2))+.065*Math.exp(-(((phase-355)/81)**2));
       const pulse=key==='heart' ? 1+beat : 1;
-      const settle=1-Math.exp(-dt*.057);
-      const decay=Math.pow(.88,dt);
+      const settle=1-Math.exp(-dt*.105);
+      const decay=Math.pow(.79,dt);
       material.uniforms.time.value=t*.002;
       material.uniforms.warm.value+=((key==='heart'?1:0)-material.uniforms.warm.value)*settle;
       const speed=motion.length();
-      stars.position.x+=((active?cursor.x*Math.min(2.3,cameraWidth*.28):0)-stars.position.x)*settle;
-      stars.position.y+=(3.55+(active?cursor.y*1.55:0)-stars.position.y)*settle;
+      const loose=active && t>quietUntil && speed>.015;
+      stars.scale.setScalar(radius*pulse);
+      const follow=1-Math.exp(-dt*.055);
+      stars.position.x+=((active?cursor.x*followLimit:0)-stars.position.x)*follow;
+      stars.position.y+=(3.55+(active?cursor.y*.59:0)-stars.position.y)*follow;
       for(let k=0;k<positions.length;k+=3){
         const x=dest[k]*cos-dest[k+1]*sin,y=dest[k]*sin+dest[k+1]*cos;
-        if(active){
+        if(loose && k%7===0){
           const dx=positions[k]-cursor.x,dy=positions[k+1]-cursor.y;
           const force=Math.max(0,1-(dx*dx+dy*dy)*1.55);
-          const wake=speed*(.12+(k%29)/65);
+          const wake=speed*(.1+(k%29)/125);
           velocities[k]+=wake*(motion.x-dy*.16);
           velocities[k+1]+=wake*(motion.y+dx*.16);
           velocities[k+2]+=speed*((k%43)/43-.5)*.21;
           velocities[k]+=force*(motion.x*.21-dy*.014);
           velocities[k+1]+=force*(motion.y*.21+dx*.014);
         }
-        positions[k]+=(x*pulse-positions[k])*settle+velocities[k]*dt;
-        positions[k+1]+=(y*pulse-positions[k+1])*settle+velocities[k+1]*dt;
-        positions[k+2]+=(dest[k+2]*pulse-positions[k+2])*settle+velocities[k+2]*dt;
+        positions[k]+=(x-positions[k])*settle+velocities[k]*dt;
+        positions[k+1]+=(y-positions[k+1])*settle+velocities[k+1]*dt;
+        positions[k+2]+=(dest[k+2]-positions[k+2])*settle+velocities[k+2]*dt;
         velocities[k+2]*=decay;
         velocities[k]*=decay;velocities[k+1]*=decay;
       }
       motion.multiplyScalar(.64);
       tilt+=((key==='galaxy' ? .7 : .09*Math.sin(t*.0008))-tilt)*settle;
       spin+=((key==='galaxy' ? .27 : 0)-spin)*settle;
-      const turn=(key==='galaxy' ? .18 : .53)*Math.sin(t*.00085)+(active ? cursor.x*.33 : 0);
+      const turn=(key==='galaxy' ? .18 : .26)*Math.sin(t*.00085)+(active ? cursor.x*.09 : 0);
       stars.rotation.y+=(turn-stars.rotation.y)*settle;
       stars.rotation.x=tilt;
       stars.rotation.z=spin;
